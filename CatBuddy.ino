@@ -32,15 +32,20 @@
     Serial Monitor (115200): type a number 0..16 to show that expression.
 
   WIFI / WEATHER
-    Put your WiFi name, password and (optional) OpenWeatherMap key in secrets.h
-    (copy secrets_example.h to secrets.h). Everything except the clock and weather
-    works without WiFi.
+    With no WiFi saved, the cat opens its own WiFi network "Cat Buddy Setup".
+    Join it with a phone: a page opens where you pick your home WiFi, type its
+    password and your city. To change it later, hold the button 3 s on the clock
+    screen. The OpenWeatherMap key goes in secrets.h (copy secrets_example.h).
+    Serial Monitor: type w = forget the saved WiFi, s = open the setup hotspot.
+    Everything except the clock and weather works without WiFi.
 */
 
 #include <Arduino_GFX_Library.h>
 #include <Preferences.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WebServer.h>
+#include <DNSServer.h>
 #include <time.h>
 #include <esp_system.h>
 #include <esp_sntp.h>
@@ -52,18 +57,13 @@ enum Ev   { EV_NONE, EV_SHORT, EV_LONG, EV_VLONG };
 #if __has_include("secrets.h")
 #include "secrets.h"
 #endif
-#ifndef SECRET_WIFI_SSID
-#define SECRET_WIFI_SSID "YOUR_WIFI_NAME"
-#define SECRET_WIFI_PASS "YOUR_WIFI_PASSWORD"
-#endif
 #ifndef SECRET_OWM_KEY
 #define SECRET_OWM_KEY  "YOUR_OPENWEATHERMAP_API_KEY"
 #define SECRET_OWM_CITY "YOUR_CITY,IN"
 #endif
-const char *WIFI_SSID = SECRET_WIFI_SSID;
-const char *WIFI_PASS = SECRET_WIFI_PASS;
 const char *OWM_KEY   = SECRET_OWM_KEY;                    // free key from openweathermap.org
-const char *OWM_CITY  = SECRET_OWM_CITY;                   // e.g. "Kochi,IN"
+// WiFi name, password and city are typed on the setup page and saved in flash.
+char wifiSsid[33] = "", wifiPass[65] = "", wxCity[41] = "";
 const char *TZ_INFO   = "IST-5:30";                        // India Standard Time
 const bool  CLOCK_24H = false;                             // false = 12-hour clock
 const unsigned long WEATHER_EVERY_MS = 10UL * 60 * 1000;   // refresh weather every 10 min
@@ -668,9 +668,17 @@ Ev readButton(unsigned long now) {
   return ev;
 }
 
+void startPortal(unsigned long now, bool failed);
+void forgetWifi();
+
 void handleSerial() {
   if (!Serial.available()) return;
   int c = Serial.peek();
+  if (c == 'w' || c == 'W' || c == 's' || c == 'S') {
+    while (Serial.available()) Serial.read();
+    if (c == 'w' || c == 'W') forgetWifi(); else startPortal(millis(), false);
+    return;
+  }
   bool isNum = (c >= '0' && c <= '9');
   int n = isNum ? Serial.parseInt() : -1;   // ignore stray non-numeric input
   while (Serial.available()) Serial.read();
@@ -749,7 +757,7 @@ void digits4(int a, int b, int cx, int y, int w, int h, int t, uint16_t c, bool 
 // ---------- Hold feedback ----------
 void drawHoldFeedback() {
   if (holdMs < 700) return;
-  if (mode == M_FACES || mode == M_STOPWATCH) {   // 0.7 s = next mode, 3 s = auto on/off / reset
+  if (mode == M_FACES || mode == M_STOPWATCH || mode == M_CLOCK) {   // 0.7 s = next mode, 3 s = auto/reset/WiFi setup
     float p = (holdMs - 700) / 2300.0f; if (p > 1) p = 1;
     ring(270, 270 + 360 * p, 119, 114, C_INK);
   } else {
@@ -874,7 +882,9 @@ void weatherTask(void *) {
     if (WiFi.status() == WL_CONNECTED && due && retryOk) {
       tried = true; lastTry = millis();
       HTTPClient http;
-      String url = String("http://api.openweathermap.org/data/2.5/weather?q=") + OWM_CITY +
+      String city = wxCity;
+      city.replace(" ", "%20");
+      String url = String("http://api.openweathermap.org/data/2.5/weather?q=") + city +
                    "&units=metric&appid=" + OWM_KEY;
       http.setTimeout(5000);
       int code = -1;
@@ -959,12 +969,13 @@ void hand(float deg, float len, float tail, float th, uint16_t c) {
   thick(-sx * tail, -cy * tail, sx * len, cy * len, th, c);
 }
 
-extern bool wifiOn;
+extern bool wifiOn, portalOn, portalFailed;
+extern unsigned long portalCloseAt;
 
 void drawClockStatus(bool ok) {
   if (ok) return;
-  if (!cfgSet(WIFI_SSID)) textC("set WiFi in secrets.h", 120, 205, 1, C_INK);
-  else if (!wifiOn) textC("no WiFi - retrying soon", 120, 205, 1, C_INK);
+  if (!wifiSsid[0]) textC("hold 3 s: WiFi setup", 120, 205, 1, C_INK);
+  else if (!wifiOn) textC("no WiFi: hold 3 s", 120, 205, 1, C_INK);
   else if (WiFi.status() != WL_CONNECTED) textC("connecting WiFi...", 120, 205, 1, C_INK);
   else textC("getting time...", 120, 205, 1, C_INK);
 }
@@ -1019,10 +1030,29 @@ void drawAnalog(struct tm &t, bool ok, unsigned long now) {
   drawClockStatus(ok);
 }
 
+// Shown while the "Cat Buddy Setup" hotspot is open
+void drawSetup(unsigned long now) {
+  ring(0, 360, 119, 113, C_TRACK);
+  if (portalCloseAt) {
+    textC("SAVED!", 120, 100, 3, C_NOSE);
+    textC("connecting...", 120, 140, 2, C_INK);
+    return;
+  }
+  textC("WIFI SETUP", 120, 52, 2, C_NOSE);
+  if (portalFailed) textC("wrong password? try again", 120, 76, 1, C_ORANGE);
+  textC("On your phone,", 120, 98, 2, C_INK);
+  textC("join WiFi:", 120, 120, 2, C_INK);
+  uint16_t hi = ((now / 600) % 2) ? C_INK : C_NOSE;      // gently blinking network name
+  textC("Cat Buddy", 120, 150, 3, hi);
+  textC("Setup", 120, 176, 3, hi);
+  textC("then fill in the page", 120, 204, 1, C_INK);
+}
+
 void drawClock(unsigned long now) {
   S = 1; CXf = 120; CYf = CY0;
+  if (portalOn) { drawSetup(now); return; }
   struct tm t;
-  bool ok = cfgSet(WIFI_SSID) && getLocalTime(&t, 0);
+  bool ok = getLocalTime(&t, 0);
   if (analogClock) drawAnalog(t, ok, now); else drawDigital(t, ok, now);
 }
 
@@ -1034,18 +1064,18 @@ unsigned long wifiOnAt = 0, nextWifiAt = 4500; // first sync 4.5 s after boot, o
 void onTimeSync(struct timeval *) { timeSynced = true; }
 
 void wifiSwitchOn(unsigned long now) {
-  Serial.printf("WiFi on... free heap %u\n", ESP.getFreeHeap());
+  Serial.printf("WiFi on (%s)... free heap %u\n", wifiSsid, ESP.getFreeHeap());
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  WiFi.begin(wifiSsid, wifiPass);
   timeSynced = false;
   configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");   // (re)starts an NTP sync
   if (!wifiSetupDone) {
     wifiSetupDone = true;
     sntp_set_time_sync_notification_cb(onTimeSync);
-    weatherEnabled = cfgSet(OWM_KEY) && cfgSet(OWM_CITY);
-    if (weatherEnabled) xTaskCreate(weatherTask, "weather", 8192, NULL, 1, NULL);
+    if (cfgSet(OWM_KEY)) xTaskCreate(weatherTask, "weather", 8192, NULL, 1, NULL);
   }
+  weatherEnabled = cfgSet(OWM_KEY) && wxCity[0];
   wxWanted = weatherEnabled;
   wifiOn = true;
   wifiOnAt = now;
@@ -1059,9 +1089,159 @@ void wifiSwitchOff(unsigned long now, unsigned long nextIn, const char *why) {
   Serial.printf("WiFi off (%s), next sync in %lu min\n", why, nextIn / 60000);
 }
 
+// ---------- WiFi setup hotspot ----------
+// With no WiFi saved, the cat opens its own network "Cat Buddy Setup". Joining it with a
+// phone pops up a page (like cafe WiFi) to pick the home WiFi, type its password and city.
+const char *SETUP_AP = "Cat Buddy Setup";
+const unsigned long PORTAL_TIMEOUT_MS = 15UL * 60 * 1000;   // close the hotspot after 15 min unused
+WebServer web(80);
+DNSServer dns;
+bool portalOn = false, portalFailed = false, portalRoutes = false, backToFaces = false;
+unsigned long portalAt = 0, portalCloseAt = 0, syncSeenAt = 0;
+String nearbyList;                                         // nearby networks, as tappable HTML
+
+String htmlEsc(const char *in) {
+  String o;
+  for (const char *c = in; *c; c++) {
+    if (*c == '&') o += "&amp;"; else if (*c == '<') o += "&lt;"; else if (*c == '>') o += "&gt;";
+    else if (*c == '"') o += "&quot;"; else if (*c == '\'') o += "&#39;"; else o += *c;
+  }
+  return o;
+}
+
+const char PAGE_HEAD[] PROGMEM = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+  "<meta name='viewport' content='width=device-width,initial-scale=1'><title>Cat Buddy</title><style>"
+  "body{font-family:sans-serif;background:#ffe4ec;margin:0;padding:20px;color:#4a2b38}"
+  ".c{max-width:380px;margin:auto;background:#fff;border-radius:18px;padding:22px;box-shadow:0 4px 18px #0002}"
+  "h1{margin:0 0 6px;font-size:24px;text-align:center}p{line-height:1.4}"
+  "label{display:block;margin:14px 0 4px;font-weight:bold}"
+  "input[type=text],input[type=password]{width:100%;box-sizing:border-box;font-size:17px;padding:11px;border:2px solid #f3a6bd;border-radius:10px}"
+  "button{width:100%;margin-top:20px;padding:14px;font-size:18px;border:0;border-radius:12px;background:#e75a86;color:#fff;font-weight:bold}"
+  ".n{display:inline-block;margin:4px 4px 0 0;padding:7px 11px;background:#ffe4ec;border-radius:16px;color:#4a2b38;text-decoration:none}"
+  ".e{background:#fff1d6;border-radius:10px;padding:10px}.s{font-size:14px;color:#8a6a76}.r{font-weight:normal}"
+  "</style></head><body><div class=c><h1>=^.^= Cat Buddy</h1>";
+
+void portalPage() {
+  String h = FPSTR(PAGE_HEAD);
+  h += "<p style='text-align:center'>Connect me to your WiFi so I can show the time and weather.</p>";
+  if (portalFailed)
+    h += String("<p class=e>I couldn't join <b>") + htmlEsc(wifiSsid) + "</b>. Please check the password and try again.</p>";
+  h += "<form method=post action=/save><label for=s>WiFi name</label>"
+       "<input type=text id=s name=s maxlength=32 required autocapitalize=none autocorrect=off value='";
+  h += htmlEsc(wifiSsid);
+  h += "'>";
+  if (nearbyList.length()) h += "<div class=s>Tap yours:<br>" + nearbyList + "</div>";
+  h += "<label for=p>WiFi password</label><input type=password id=p name=p maxlength=63>"
+       "<label class=r><input type=checkbox onclick=\"p.type=this.checked?'text':'password'\"> show password</label>"
+       "<label for=c>Your city (for the weather)</label>"
+       "<input type=text id=c name=c maxlength=40 placeholder='e.g. Kochi' value='";
+  h += htmlEsc(wxCity);
+  h += "'><button>Save</button></form></div></body></html>";
+  web.send(200, "text/html", h);
+}
+
+void forgetWifi();
+void portalSave() {
+  String ss = web.arg("s"), pw = web.arg("p"), city = web.arg("c");
+  ss.trim(); city.trim();
+  if (ss.length() == 0 || ss.length() > 32 || pw.length() > 63 || city.length() > 40) {
+    web.send(400, "text/html", String(FPSTR(PAGE_HEAD)) + "<p>Please fill in the WiFi name (and keep it short). <a href='/'>Back</a></p></div></body></html>");
+    return;
+  }
+  strlcpy(wifiSsid, ss.c_str(), sizeof(wifiSsid));
+  strlcpy(wifiPass, pw.c_str(), sizeof(wifiPass));
+  strlcpy(wxCity, city.c_str(), sizeof(wxCity));
+  prefs.putString("ssid", wifiSsid);
+  prefs.putString("pass", wifiPass);
+  prefs.putString("city", wxCity);
+  wxValid = false;                                  // new city: fetch fresh weather
+  web.send(200, "text/html", String(FPSTR(PAGE_HEAD)) +
+    "<p style='text-align:center;font-size:20px'>Saved! &#128571;</p>"
+    "<p>I'm joining <b>" + htmlEsc(wifiSsid) + "</b> now. Watch my screen: the clock shows the time when it works.</p>"
+    "<p class=s>You can close this page. Your phone goes back to your normal WiFi.</p></div></body></html>");
+  Serial.printf("WiFi setup saved: '%s', city '%s'\n", wifiSsid, wxCity);
+  portalCloseAt = millis() + 2500;                  // let the page reach the phone first
+  portalFailed = false;
+  backToFaces = true; syncSeenAt = 0; timeSynced = false;
+}
+
+void portalRedirect() {                             // any other address: show the setup page
+  web.sendHeader("Location", "http://192.168.4.1/", true);
+  web.send(302, "text/plain", "");
+}
+
+void startPortal(unsigned long now, bool failed) {
+  if (portalOn) return;
+  if (wifiOn) { WiFi.disconnect(true); wifiOn = false; }
+  portalFailed = failed;
+  setMode(M_CLOCK);                                 // the clock screen shows the setup steps
+  Serial.println("WiFi setup: join the 'Cat Buddy Setup' network with a phone");
+  WiFi.mode(WIFI_AP_STA);
+  int n = WiFi.scanNetworks();                      // nearby networks for the page (~2 s)
+  nearbyList = "";
+  int shown = 0;
+  for (int i = 0; i < n && shown < 12; i++) {
+    String name = WiFi.SSID(i);
+    if (!name.length() || nearbyList.indexOf(">" + htmlEsc(name.c_str()) + "<") >= 0) continue;
+    String e = htmlEsc(name.c_str());
+    nearbyList += "<a class=n href='#' onclick=\"s.value=this.textContent;p.focus();return false\">" + e + "</a>";
+    shown++;
+  }
+  WiFi.scanDelete();
+  WiFi.softAP(SETUP_AP);
+  dns.start(53, "*", WiFi.softAPIP());
+  if (!portalRoutes) {
+    web.on("/", portalPage);
+    web.on("/save", HTTP_POST, portalSave);
+    web.onNotFound(portalRedirect);
+    portalRoutes = true;
+  }
+  web.begin();
+  portalOn = true; portalAt = millis(); portalCloseAt = 0;
+  Serial.printf("Setup hotspot open (%d networks nearby), page at http://%s\n", n, WiFi.softAPIP().toString().c_str());
+}
+
+void stopPortal(unsigned long now, const char *why) {
+  web.stop();
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  portalOn = false; portalCloseAt = 0;
+  Serial.printf("Setup hotspot closed (%s)\n", why);
+}
+
+void forgetWifi() {
+  if (portalOn) stopPortal(millis(), "forget");
+  if (wifiOn) wifiSwitchOff(millis(), 0, "forget");
+  wifiSsid[0] = 0; wifiPass[0] = 0;
+  prefs.remove("ssid"); prefs.remove("pass");
+  Serial.println("Saved WiFi forgotten. The setup hotspot opens on the next start (or type s).");
+}
+
+void loadWifiSettings() {
+  strlcpy(wifiSsid, prefs.getString("ssid", "").c_str(), sizeof(wifiSsid));
+  strlcpy(wifiPass, prefs.getString("pass", "").c_str(), sizeof(wifiPass));
+  String city = prefs.getString("city", "");
+  if (!city.length() && cfgSet(SECRET_OWM_CITY)) city = SECRET_OWM_CITY;
+  strlcpy(wxCity, city.c_str(), sizeof(wxCity));
+  Serial.printf("Saved WiFi: %s, city: %s, weather key: %s\n", wifiSsid[0] ? wifiSsid : "(none)",
+                wxCity[0] ? wxCity : "(none)", cfgSet(OWM_KEY) ? "set" : "missing");
+}
+
 void wifiTick(unsigned long now) {
-  if (!cfgSet(WIFI_SSID)) {
-    if (!wifiSetupDone) { wifiSetupDone = true; Serial.println("WiFi not set in secrets.h - clock/weather disabled"); }
+  if (portalOn) {
+    dns.processNextRequest();
+    web.handleClient();
+    if (portalCloseAt && (long)(now - portalCloseAt) >= 0) { stopPortal(now, "saved"); nextWifiAt = now; }
+    else if (!portalCloseAt && now - portalAt > PORTAL_TIMEOUT_MS) {
+      stopPortal(now, "15 min timeout");
+      nextWifiAt = now + 10UL * 60 * 1000;
+    }
+    return;
+  }
+  if (!wifiSsid[0]) {
+    static bool offered = false;                    // open the setup hotspot once, 3 s after boot
+    if (!offered && now > 3000) { offered = true; startPortal(now, false); }
     return;
   }
   if (!wifiOn) {
@@ -1070,7 +1250,11 @@ void wifiTick(unsigned long now) {
   }
   if (WIFI_ALWAYS_ON) return;                                   // stays connected (auto-reconnect)
   if (timeSynced && !wxWanted) wifiSwitchOff(now, WIFI_RESYNC_MS, "time and weather synced");
-  else if (now - wifiOnAt > 60000) wifiSwitchOff(now, timeSynced ? WIFI_RESYNC_MS : 10UL * 60 * 1000, "gave up after 60 s");
+  else if (now - wifiOnAt > 60000) {
+    bool justSaved = backToFaces && !timeSynced;
+    wifiSwitchOff(now, timeSynced ? WIFI_RESYNC_MS : 10UL * 60 * 1000, "gave up after 60 s");
+    if (justSaved) { backToFaces = false; startPortal(now, true); }   // probably a wrong password
+  }
 }
 
 // Auto mode only picks cheerful faces, never the same one twice in a row.
@@ -1132,6 +1316,7 @@ void setup() {
   Serial.printf("Screen buffer: 240 x %d\n", CANVAS_H);
   prefs.begin("catbuddy", false);
   applyTheme(prefs.getUChar("theme", 0));
+  loadWifiSettings();
   panel->fillRect(0, 0, 240, CANVAS_Y, C_FACE);                              // rows the canvas never covers
   panel->fillRect(0, CANVAS_Y + CANVAS_H, 240, 240 - CANVAS_Y - CANVAS_H, C_FACE);
   Serial.println("Display OK");
@@ -1190,6 +1375,10 @@ void loop() {
     case M_CLOCK:
       if (ev == EV_SHORT) { analogClock = !analogClock; prefs.putBool("analog", analogClock); }
       else if (ev == EV_LONG) setMode(M_COLOUR);
+      else if (ev == EV_VLONG) {                                   // hold 3 s = WiFi setup on/off
+        if (portalOn) { stopPortal(now, "closed with the button"); nextWifiAt = now; }
+        else startPortal(now, false);
+      }
       break;
     case M_COLOUR:
       if (ev == EV_SHORT) {
@@ -1199,6 +1388,12 @@ void loop() {
       }
       else if (ev == EV_LONG) setMode(M_FACES);
       break;
+  }
+
+  // after a successful WiFi setup: show the working clock for 8 s, then the faces
+  if (backToFaces && !portalOn && timeSynced) {
+    if (!syncSeenAt) syncSeenAt = now;
+    else if (now - syncSeenAt > 8000) { backToFaces = false; if (mode == M_CLOCK) setMode(M_FACES); }
   }
 
   bool faceMode = (mode == M_FACES || mode == M_TIMER_DONE);

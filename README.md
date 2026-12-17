@@ -105,12 +105,27 @@ to save power. A 1000+ mAh cell would roughly double it.
 
 1. Arduino IDE → **Tools → Board → esp32 → DOIT ESP32 DEVKIT V1**.
 2. **Library Manager:** install **GFX Library for Arduino** by moononournation (tested with 1.7.0).
-3. Copy `secrets_example.h` to `secrets.h` and fill in your WiFi details (optional; only
-   the clock and weather need it).
+3. Copy `secrets_example.h` to `secrets.h` and put in your free OpenWeatherMap key
+   (optional; only the weather needs it). WiFi is **not** set here, see **WiFi setup** below.
 4. Upload. If the upload says *"Failed to connect"*, hold the **BOOT** button until
    "Connecting…" finishes.
 5. Open the Serial Monitor at 115200 baud. You should see `Screen buffer: 240 x 240`
-   (or 236/232, which is also fine) and the list of faces.
+   (or 230–236 on the DevKit V1, which is also fine) and the list of faces.
+
+## WiFi setup (no password in the code)
+
+The first time it's switched on with no WiFi saved, the screen shows **WIFI SETUP**:
+
+1. On a phone, open WiFi settings and join **Cat Buddy Setup** (no password).
+2. A page opens by itself (like café WiFi). If it doesn't, open `http://192.168.4.1` in the browser.
+3. Tap the home WiFi in the list, type its password and the city, and press **Save**.
+4. The cat joins that WiFi, shows the clock for a few seconds, then goes back to its faces.
+
+- **Wrong password:** the hotspot opens again and the screen says "try again".
+- **Change WiFi later:** on the clock screen, hold the button 3 s.
+- **Wipe the saved WiFi** (e.g. before giving it away): in the Serial Monitor type `w`.
+- **Unused hotspot** closes after 15 minutes to save battery.
+- **Time zone:** India (IST) is built in.
 
 ## Using it
 
@@ -122,7 +137,7 @@ Hold the button about 1 s and release to go to the next mode:
 | Faces | next face | 3 s: auto mode on/off |
 | Timer | 1 / 3 / 5 / 10 min, starts after 3 s | while running: cancel |
 | Stopwatch | start / stop | 3 s while stopped: reset |
-| Clock | analog ↔ digital | |
+| Clock | analog ↔ digital | 3 s: WiFi setup |
 | Colour | next theme (8 themes) | |
 
 **Auto mode** (on by default) shows a new cheerful face every 20 s. Sad, Cry, Angry,
@@ -142,5 +157,7 @@ Dizzy, Nervous and Suspicious only appear when you tap through the faces.
 | Screen stays black or white | Recheck SCL→D18, SDA→D23, DC, CS and RES. Wrong DC or RES is the usual cause |
 | Serial shows "Display init FAILED - not enough RAM" | Tell me the "largest block" number it prints |
 | Resets when WiFi starts ("BROWNOUT") | Power problem: use USB, or check the boost output is 5.0 V |
-| Clock says "set WiFi in secrets.h" | `secrets.h` is missing or still has placeholder values |
+| Clock says "hold 3 s: WiFi setup" | No WiFi saved yet: hold the button 3 s on the clock screen |
+| Clock says "no WiFi: hold 3 s" | Saved WiFi not reachable right now; it retries every 10 min. Hold 3 s to change it |
+| No weather icon | Check the key in `secrets.h` (new keys take up to 2 hours to activate) and the city name |
 | Button does nothing | Use the **diagonally opposite** legs of the button |

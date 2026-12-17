@@ -42,6 +42,27 @@ Go by the **labels printed on the parts**, not by pin positions.
 - **Second button:** the board's own **BOOT** button also works as the cat's button.
 - **Pins to avoid:** don't use D2, D12 or D15. They affect how the ESP32 boots.
 
+### Battery wiring (with the 5 V boost converter)
+
+Only for running on the battery. Over USB you don't need any of this.
+
+| From | To |
+|---|---|
+| Battery + (red) | Charging module **B+** |
+| Battery − (black) | Charging module **B−** |
+| Charging module **OUT+** | Slide switch **middle pin** |
+| Slide switch **outer pin** (the "on" side) | Boost converter **IN+** (VIN+) |
+| Charging module **OUT−** | Boost converter **IN−** (VIN−) |
+| Boost converter **OUT+** (VOUT+), **set to 5.0 V first** | DevKit **VIN** |
+| Boost converter **OUT−** (VOUT−) | DevKit **GND** |
+
+- **Set the boost converter to 5.0 V before connecting it.** Adjustable converters
+  (MT3608) can output 12–28 V out of the box. Measure with a multimeter and turn the
+  little screw until it reads 5.0 V, **then** connect it to VIN.
+- **Never connect the battery to the DevKit's 3V3 pin,** or straight to VIN. See **Power** below for why.
+- **The boost converter isn't in the parts you have yet.** Any small 5 V boost
+  module works, such as an MT3608 (about ₹40–80).
+
 ## Power
 
 ### Option 1: USB (works today, nothing to buy)
@@ -103,6 +124,9 @@ Hold the button about 1 s and release to go to the next mode:
 | Stopwatch | start / stop | 3 s while stopped: reset |
 | Clock | analog ↔ digital | |
 | Colour | next theme (8 themes) | |
+
+**Auto mode** (on by default) shows a new cheerful face every 20 s. Sad, Cry, Angry,
+Dizzy, Nervous and Suspicious only appear when you tap through the faces.
 
 ## Build in this order
 

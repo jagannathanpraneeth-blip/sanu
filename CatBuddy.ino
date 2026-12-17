@@ -83,11 +83,15 @@ const unsigned long WIFI_RESYNC_MS = 3UL * 60 * 60 * 1000; // re-sync every 3 ho
 #define FACE_BTN  32     // push button to GND (active LOW, internal pull-up)
 
 // ---------- Settings ----------
-const unsigned long AUTO_INTERVAL_MS = 7000;   // time per expression in auto mode
+const unsigned long AUTO_INTERVAL_MS = 20000;  // time per expression in auto mode (20 s: calm)
 const unsigned long TIMER_START_DELAY = 3000;  // timer starts this long after the last tap
 const uint8_t TIMER_OPTS[] = {1, 3, 5, 10};     // timer choices in minutes
 const uint8_t BL_NORMAL = 255, BL_SLEEPY = 70; // backlight dims while sleepy (needs a BLK pin)
 const unsigned long FRAME_MS = 33;             // ~30 frames/s: smooth, and saves battery
+// Display SPI clock. 40 MHz works with short soldered wires; loose jumper wires
+// can garble pixels at that speed, so 20 MHz is the safe default (still ~20 frames/s).
+// If you still see noise, try 10000000.
+const int32_t SPI_HZ = 20000000;
 
 // ---------- Display (full-frame canvas = flicker-free) ----------
 Arduino_DataBus *bus = new Arduino_HWSPI(TFT_DC, TFT_CS, TFT_SCK, TFT_MOSI, GFX_NOT_DEFINED);
@@ -1069,10 +1073,13 @@ void wifiTick(unsigned long now) {
   else if (now - wifiOnAt > 60000) wifiSwitchOff(now, timeSynced ? WIFI_RESYNC_MS : 10UL * 60 * 1000, "gave up after 60 s");
 }
 
-// Auto mode: a random face, never the same one twice in a row.
+// Auto mode only picks cheerful faces, never the same one twice in a row.
+// Sad, Cry, Angry, Dizzy, Nervous and Suspicious (10..15) still show up when you tap through.
+const int HAPPY_FACES[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16};
+const int NUM_HAPPY = sizeof(HAPPY_FACES) / sizeof(HAPPY_FACES[0]);
 int pickAutoFace() {
   int n;
-  do { n = random(NUM_EXPR); } while (n == cur);
+  do { n = HAPPY_FACES[random(NUM_HAPPY)]; } while (n == cur);
   return n;
 }
 
@@ -1104,7 +1111,8 @@ void setup() {
   Serial.printf("Free heap: %u bytes, largest block: %u bytes (full screen buffer needs 115200)\n",
                 ESP.getFreeHeap(), ESP.getMaxAllocHeap());
 
-  if (!panel->begin(40000000)) Serial.println("Display bus init FAILED - check the wiring");
+  Serial.printf("Display SPI clock: %ld Hz\n", (long)SPI_HZ);
+  if (!panel->begin(SPI_HZ)) Serial.println("Display bus init FAILED - check the wiring");
   // Try the full 240-row screen buffer first, then a few rows shorter if RAM is tight.
   const int tryH[] = {240, 236, 232, 230, 224, 216};   // 230 fits the DevKit V1's ~110.5 KB block
   for (int h : tryH) {

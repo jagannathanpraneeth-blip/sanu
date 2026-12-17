@@ -10,4 +10,4 @@ Personal, non-commercial; the upstream repo has no license.
 - **Pins:** SCK 18, MOSI 23, CS 5, DC 16, RST 4, BLK -1 (the 7-pin display has no BLK pin), button 32, BOOT button 0.
 - **Screen buffer:** allocated at runtime. It tries 240 rows, then progressively fewer rows down to 216, because the classic ESP32's largest RAM block is about 113–115 KB.
 - **Power:** the battery must go through a 5 V boost module into VIN. Never connect the LiPo to 3V3 or straight to VIN. WiFi stays off except to sync, to save battery.
-- **Status (2026-12-17):** compiles cleanly. Not yet tested on the real hardware. Birthday features were removed on request (17 faces).
+- **Status (2026-12-17):** flashed to the real DevKit V1 (COM10, CH9102 USB chip); boots, screen buffer 240x230 (largest heap block 110580). Screen output not yet confirmed by eye. Birthday features were removed on request (17 faces).

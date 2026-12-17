@@ -698,7 +698,8 @@ void updateLife(unsigned long now) {
 void ring(float a0, float a1, int ro, int ri, uint16_t c) {
   if (a1 <= a0) return;
   while (a0 >= 360) { a0 -= 360; a1 -= 360; }
-  ro -= 2; ri -= 2;                               // keep inside the 236-row canvas
+  int pad = CANVAS_Y > 2 ? CANVAS_Y : 2;          // keep the ring inside the canvas rows
+  ro -= pad; ri -= pad;
   if (a1 > 360) { cv->fillArc(120, CY0, ro, ri, a0, 360, c); cv->fillArc(120, CY0, ro, ri, 0, a1 - 360, c); }
   else cv->fillArc(120, CY0, ro, ri, a0, a1, c);
 }
@@ -1105,7 +1106,7 @@ void setup() {
 
   if (!panel->begin(40000000)) Serial.println("Display bus init FAILED - check the wiring");
   // Try the full 240-row screen buffer first, then a few rows shorter if RAM is tight.
-  const int tryH[] = {240, 236, 232, 224, 216};
+  const int tryH[] = {240, 236, 232, 230, 224, 216};   // 230 fits the DevKit V1's ~110.5 KB block
   for (int h : tryH) {
     Arduino_Canvas *c = new Arduino_Canvas(240, h, panel, 0, (240 - h) / 2);
     if (c->begin(GFX_SKIP_OUTPUT_BEGIN)) {

@@ -89,6 +89,9 @@ const unsigned long WEATHER_EVERY_MS = 10UL * 60 * 1000;   // refresh weather ev
 // Set to true if the cat is always on USB power and you want weather every 10 minutes.
 const bool  WIFI_ALWAYS_ON = false;
 const unsigned long WIFI_RESYNC_MS = 3UL * 60 * 60 * 1000; // re-sync every 3 hours
+// WiFi transmit power. Full power (19.5 dBm) makes the tiny SuperMini boards hot and,
+// with their small antenna, often makes WiFi *less* reliable. 8.5 dBm easily covers a room.
+const wifi_power_t WIFI_TX_POWER = WIFI_POWER_8_5dBm;
 
 // ---------- Pins (chosen automatically for the board you compile for) ----------
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -1107,8 +1110,10 @@ void onTimeSync(struct timeval *) { timeSynced = true; }
 void wifiSwitchOn(unsigned long now) {
   Serial.printf("WiFi on (%s)... free heap %u\n", wifiSsid, ESP.getFreeHeap());
   WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_TX_POWER);
   WiFi.setAutoReconnect(true);
   WiFi.begin(wifiSsid, wifiPass);
+  WiFi.setTxPower(WIFI_TX_POWER);
   timeSynced = false;
   configTzTime(TZ_INFO, "pool.ntp.org", "time.google.com");   // (re)starts an NTP sync
   if (!wifiSetupDone) {
@@ -1218,6 +1223,7 @@ void startPortal(unsigned long now, bool failed) {
   setMode(M_CLOCK);                                 // the clock screen shows the setup steps
   Serial.println("WiFi setup: join the 'Cat Buddy Setup' network with a phone");
   WiFi.mode(WIFI_AP_STA);
+  WiFi.setTxPower(WIFI_TX_POWER);
   int n = WiFi.scanNetworks();                      // nearby networks for the page (~2 s)
   nearbyList = "";
   int shown = 0;
@@ -1230,6 +1236,7 @@ void startPortal(unsigned long now, bool failed) {
   }
   WiFi.scanDelete();
   WiFi.softAP(SETUP_AP);
+  WiFi.setTxPower(WIFI_TX_POWER);
   dns.start(53, "*", WiFi.softAPIP());
   if (!portalRoutes) {
     web.on("/", portalPage);
@@ -1239,7 +1246,8 @@ void startPortal(unsigned long now, bool failed) {
   }
   web.begin();
   portalOn = true; portalAt = millis(); portalCloseAt = 0;
-  Serial.printf("Setup hotspot open (%d networks nearby), page at http://%s\n", n, WiFi.softAPIP().toString().c_str());
+  Serial.printf("Setup hotspot open (%d networks nearby), page at http://%s, TX power %d (x0.25 dBm)\n",
+                n, WiFi.softAPIP().toString().c_str(), (int)WiFi.getTxPower());
 }
 
 void stopPortal(unsigned long now, const char *why) {

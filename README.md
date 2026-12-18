@@ -3,7 +3,7 @@
 A cat face on a round screen: 17 animated expressions, a timer, a stopwatch and a
 clock with weather. One button.
 
-Adapted for an **ESP32 DevKit V1** from
+Adapted for the **ESP32-C3 SuperMini** (main board), **ESP32-S3 SuperMini** and **ESP32 DevKit V1** from
 [Bunny Buddy](https://github.com/EDISON-SCIENCE-CORNER/bunnybuddy) by Edison Science
 Corner. This is a personal, non-commercial build. Don't publish or sell it without
 asking them, because their repo has no license.
@@ -14,16 +14,59 @@ asking them, because their repo has no license.
 
 | Part | Notes |
 |---|---|
-| ESP32 DevKit V1 | Board name on the chip can: ESP32-WROOM-32 |
+| ESP32-C3 SuperMini | The main board: small enough for the cat body (chip: ESP32-C3, 4 MB) |
+| ESP32 DevKit V1 | Spare / test board (ESP32-WROOM-32) |
 | Round TFT, 1.28", 240×240, GC9A01, 7 pins | Usually VCC GND SCL SDA RES DC CS (no BLK) |
 | Push button (4-leg tactile) | |
 | 3.7 V LiPo, 550 mAh, plus a charging module | See **Power** below before connecting it |
 | Slide switch (3-position, 6 pins) | On/off |
-| **To buy: a 5 V boost module** (about ₹40–80) | Only needed for battery power. See below |
+| XL6009 5 V boost converter | For battery power; set to 5.0 V before connecting |
 
 ## Wiring
 
 Go by the **labels printed on the parts**, not by pin positions.
+
+### ESP32-C3 SuperMini (main board)
+
+| From | To (C3 SuperMini) |
+|---|---|
+| Display VCC | 3V3 (or 3.3) |
+| Display GND | GND (or G) |
+| Display SCL | 4 |
+| Display SDA | 6 |
+| Display CS | 7 |
+| Display DC | 5 |
+| Display RES (or RST) | 3 |
+| Button, one leg | 1 |
+| Button, diagonally opposite leg | GND |
+| XL6009 OUT+ (5.0 V) | 5V |
+| XL6009 OUT− | GND |
+
+- **Pins to avoid on the C3:** 2, 8 and 9 (they affect booting; 8 is the blue LED, 9 is BOOT).
+- **The BOOT button** on the board also works as the cat's button.
+- **Never plug USB in while the battery switch is ON.**
+
+### ESP32-S3 SuperMini (alternative)
+
+| From | To (S3 SuperMini) |
+|---|---|
+| Display VCC | 3V3 |
+| Display GND | GND |
+| Display SCL | 12 |
+| Display SDA | 11 |
+| Display CS | 10 |
+| Display DC | 9 |
+| Display RES (or RST) | 8 |
+| Button, one leg | 4 |
+| Button, diagonally opposite leg | GND |
+| XL6009 OUT+ (5.0 V) | 5V |
+| XL6009 OUT− | GND |
+
+- **All display wires are on one side** of the S3 SuperMini (3V3, GND, 13…8), which keeps them short.
+- **Pins to avoid on the S3:** 0 and 3 (they affect booting), 43/44 (TX/RX) and 48 (the on-board LED).
+- **The BOOT button** on the board also works as the cat's button.
+
+### ESP32 DevKit V1 (spare)
 
 | From | To (DevKit V1) |
 |---|---|
@@ -103,7 +146,13 @@ to save power. A 1000+ mAh cell would roughly double it.
 
 ## Software
 
-1. Arduino IDE → **Tools → Board → esp32 → DOIT ESP32 DEVKIT V1**.
+1. Arduino IDE → **Tools → Board → esp32**:
+   - **C3 SuperMini:** **ESP32C3 Dev Module**, then set **USB CDC On Boot: Enabled**
+     and **Partition Scheme: Huge APP**.
+   - **S3 SuperMini:** **ESP32S3 Dev Module**, then set **USB CDC On Boot: Enabled**,
+     **Flash Size: 4MB** and **Partition Scheme: Huge APP**.
+   - **DevKit V1:** **DOIT ESP32 DEVKIT V1**.
+   The pins switch automatically to match the board you pick.
 2. **Library Manager:** install **GFX Library for Arduino** by moononournation (tested with 1.7.0).
 3. Copy `secrets_example.h` to `secrets.h` and put in your free OpenWeatherMap key
    (optional; only the weather needs it). WiFi is **not** set here, see **WiFi setup** below.

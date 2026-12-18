@@ -1,13 +1,31 @@
 /*
-  CAT BUDDY  -  a cat face on a round screen, for an ESP32 DevKit V1
+  CAT BUDDY  -  a cat face on a round screen, for an ESP32-C3 / S3 SuperMini or ESP32 DevKit V1
   Adapted from "Bunny Buddy" by Edison Science Corner (ESC Labs),
   https://github.com/EDISON-SCIENCE-CORNER/bunnybuddy  (personal, non-commercial build)
 
-  Hardware: ESP32 DevKit V1 (ESP32-WROOM-32) + GC9A01 1.28" round TFT (240x240, SPI)
+  Hardware: ESP32-S3 SuperMini or ESP32 DevKit V1 + GC9A01 1.28" round TFT (240x240, SPI)
   Library : "GFX Library for Arduino" (Arduino_GFX) by moononournation
-  Board   : Tools > Board > esp32 > "DOIT ESP32 DEVKIT V1"
+  Board   : S3 SuperMini: Tools > Board > esp32 > "ESP32S3 Dev Module", with
+              USB CDC On Boot: Enabled, Flash Size: 4MB, Partition Scheme: Huge APP
+            DevKit V1:    Tools > Board > esp32 > "DOIT ESP32 DEVKIT V1"
+  The pins below switch automatically to match the board you pick.
 
-  WIRING (match the labels printed on the parts, not the pin positions)
+  WIRING, ESP32-C3 SuperMini (main board; Board: "ESP32C3 Dev Module", USB CDC On Boot: Enabled,
+  Partition Scheme: Huge APP)
+    Display VCC -> 3V3        Display GND -> GND
+    Display SCL -> 4          Display SDA -> 6
+    Display CS  -> 7          Display DC  -> 5        Display RES/RST -> 3
+    Push button: one leg -> 1, the diagonally opposite leg -> GND
+    Battery (via the 5 V boost converter) -> 5V pin, minus -> GND
+
+  WIRING, ESP32-S3 SuperMini (match the labels printed on the board)
+    Display VCC -> 3V3        Display GND -> GND
+    Display SCL -> 12         Display SDA -> 11
+    Display CS  -> 10         Display DC  -> 9        Display RES/RST -> 8
+    Push button: one leg -> 4, the diagonally opposite leg -> GND
+    Battery (via the 5 V boost converter) -> 5V pin, minus -> GND
+
+  WIRING, ESP32 DevKit V1
     Display VCC -> 3V3        Display GND -> GND
     Display SCL -> D18        Display SDA -> D23      (hardware SPI pins)
     Display CS  -> D5         Display DC  -> D16      Display RES/RST -> D4
@@ -72,7 +90,29 @@ const unsigned long WEATHER_EVERY_MS = 10UL * 60 * 1000;   // refresh weather ev
 const bool  WIFI_ALWAYS_ON = false;
 const unsigned long WIFI_RESYNC_MS = 3UL * 60 * 60 * 1000; // re-sync every 3 hours
 
-// ---------- Pins (ESP32 DevKit V1) ----------
+// ---------- Pins (chosen automatically for the board you compile for) ----------
+#if CONFIG_IDF_TARGET_ESP32S3
+// ESP32-S3 SuperMini: the whole display sits on one side (3V3, GND, 13..8)
+#define TFT_SCK   12     // display SCL  (S3 hardware SPI clock)
+#define TFT_MOSI  11     // display SDA  (S3 hardware SPI data)
+#define TFT_CS    10     // display CS
+#define TFT_DC     9     // display DC
+#define TFT_RST    8     // display RES / RST
+#define TFT_BL    -1     // display BLK (-1 = no BLK pin; e.g. 13 if you have one)
+#define BTN_PIN    0     // on-board BOOT button (active LOW)
+#define FACE_BTN   4     // push button to GND (active LOW, internal pull-up)
+#elif CONFIG_IDF_TARGET_ESP32C3
+// ESP32-C3 SuperMini (avoid 2, 8 and 9: they decide how the chip boots; 8 is the blue LED)
+#define TFT_SCK    4     // display SCL
+#define TFT_MOSI   6     // display SDA
+#define TFT_CS     7     // display CS
+#define TFT_DC     5     // display DC
+#define TFT_RST    3     // display RES / RST
+#define TFT_BL    -1     // display BLK (-1 = no BLK pin; e.g. 10 if you have one)
+#define BTN_PIN    9     // on-board BOOT button (active LOW)
+#define FACE_BTN   1     // push button to GND (active LOW, internal pull-up)
+#else
+// ESP32 DevKit V1
 #define TFT_SCK   18     // display SCL
 #define TFT_MOSI  23     // display SDA
 #define TFT_CS     5     // display CS  (-1 if your display has no CS pin)
@@ -81,6 +121,7 @@ const unsigned long WIFI_RESYNC_MS = 3UL * 60 * 60 * 1000; // re-sync every 3 ho
 #define TFT_BL    -1     // display BLK (-1 = no BLK pin; e.g. 17 if you have one)
 #define BTN_PIN    0     // on-board BOOT button (active LOW)
 #define FACE_BTN  32     // push button to GND (active LOW, internal pull-up)
+#endif
 
 // ---------- Settings ----------
 const unsigned long AUTO_INTERVAL_MS = 20000;  // time per expression in auto mode (20 s: calm)
